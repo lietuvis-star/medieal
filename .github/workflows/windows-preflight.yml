@@ -1,0 +1,27 @@
+name: Windows environment preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check Windows runner without installing software
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Host "OS: $([System.Environment]::OSVersion.VersionString)"
+          Write-Host "PowerShell: $($PSVersionTable.PSVersion)"
+          Write-Host "Architecture: $([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"
+          $os = Get-CimInstance Win32_OperatingSystem
+          Write-Host "RAM (GiB): $([math]::Round($os.TotalVisibleMemorySize / 1MB, 2))"
+          $disk = Get-PSDrive C
+          Write-Host "Free space C: (GiB): $([math]::Round($disk.Free / 1GB, 2))"
+          $candidates = @('C:\Program Files\Epic Games\UE_4.27\Engine\Binaries\Win64\UE4Editor-Cmd.exe', 'C:\Program Files\Epic Games\UE_4.27\Engine\Build\BatchFiles\RunUAT.bat')
+          foreach ($candidate in $candidates) { Write-Host "Present: $(Test-Path -LiteralPath $candidate) | $candidate" }
+          Write-Host 'Preflight only. No Unreal download, build, game modification, or paid resources requested.'
