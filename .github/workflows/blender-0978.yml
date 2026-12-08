@@ -1,0 +1,49 @@
+name: Blender remote 0.9.78
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  blender:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - name: Download and verify official Blender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://download.blender.org/release/Blender4.5'
+          $file = 'blender-4.5.0-windows-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $file
+          $manifest = Join-Path $env:RUNNER_TEMP 'blender.sha256'
+          Invoke-WebRequest "$base/blender-4.5.0.sha256" -OutFile $manifest
+          $line = Get-Content $manifest | Where-Object { $_ -match ('\s+\*?' + [regex]::Escape($file) + '$') } | Select-Object -First 1
+          if (-not $line) { throw 'Official checksum missing' }
+          $expected = ($line -split '\s+')[0]
+          if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid checksum' }
+          Invoke-WebRequest "$base/$file" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $dir = Join-Path $env:RUNNER_TEMP 'blender0978'
+          Expand-Archive $zip -DestinationPath $dir
+          $exe = Get-ChildItem $dir -Filter blender.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Blender executable missing' }
+          "BLENDER_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Headless FBX export and import smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:RUNNER_TEMP 'smoke0978.py'
+          @'
+          import bpy, os
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.mesh.primitive_cube_add()
+          path = os.path.join(os.environ["RUNNER_TEMP"], "smoke0978.fbx")
+          bpy.ops.export_scene.fbx(filepath=path)
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.import_scene.fbx(filepath=path)
+          meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+          assert len(meshes) == 1 and len(meshes[0].data.vertices) == 8
+          print("LWA0978_BLENDER_FBX_SMOKE_PASS", bpy.app.version_string)
+          '@ | Set-Content $script -Encoding utf8
+          & $env:BLENDER_EXE --background --factory-startup --python-exit-code 1 --python $script
+          if ($LASTEXITCODE -ne 0) { throw "Blender failed: $LASTEXITCODE" }
