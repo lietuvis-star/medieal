@@ -1,0 +1,31 @@
+name: Unreal 4.27.2 readiness 0.9.80
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  readiness:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Inspect compiler and SDK availability
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name,Free,Used | Format-Table
+          Write-Host "Logical CPUs: $env:NUMBER_OF_PROCESSORS"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -all -products '*' -format json
+            & $vswhere -all -products '*' -requires Microsoft.VisualStudio.Component.VC.v142.x86.x64 -property installationPath
+          }
+          $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\Include"
+          if (Test-Path $sdk) { Get-ChildItem $sdk -Directory | Select-Object -ExpandProperty Name }
+          dotnet --list-sdks
+          Write-Host 'LWA0980: readiness only; no licensed source, credentials, caches or engine binaries published.'
+      - name: Check official source access without credentials
+        shell: pwsh
+        run: |
+          $r = Invoke-WebRequest 'https://api.github.com/repos/EpicGames/UnrealEngine/git/ref/tags/4.27.2-release' -SkipHttpErrorCheck
+          Write-Host "Anonymous source HTTP status: $($r.StatusCode)"
+          Write-Host 'Authenticated source access and private build environment required before compiling.'
