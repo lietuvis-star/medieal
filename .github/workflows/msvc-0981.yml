@@ -1,0 +1,39 @@
+name: MSVC v142 0.9.81
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Install Microsoft v142 component if absent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+          $vs = & "$installer\vswhere.exe" -latest -products '*' -property installationPath
+          if (-not $vs) { throw 'Visual Studio missing' }
+          $component = 'Microsoft.VisualStudio.Component.VC.Tools.142.x86.x64'
+          $tool = Get-ChildItem "$vs\VC\Tools\MSVC" -Directory | Where-Object Name -like '14.29*' | Select-Object -First 1
+          if (-not $tool) {
+            $p = Start-Process "$installer\setup.exe" -ArgumentList "modify --installPath `"$vs`" --add $component --quiet --norestart" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Installer exit: $($p.ExitCode)" }
+          }
+          $tool = Get-ChildItem "$vs\VC\Tools\MSVC" -Directory | Where-Object Name -like '14.29*' | Select-Object -First 1
+          if (-not $tool) { throw 'v142 compiler not found after installation' }
+          "VS_ROOT=$vs" >> $env:GITHUB_ENV
+      - name: Compile and execute x64 C++ test
+        shell: cmd
+        run: |
+          call "%VS_ROOT%\VC\Auxiliary\Build\vcvarsall.bat" x64 -vcvars_ver=14.29
+          if errorlevel 1 exit /b 1
+          echo #include ^<iostream^> > smoke.cpp
+          echo static_assert(_MSC_VER == 1929, "Wrong compiler"); >> smoke.cpp
+          echo static_assert(sizeof(void*) == 8, "Wrong architecture"); >> smoke.cpp
+          echo int main(){std::cout ^<^< "LWA0981_V142_PASS";} >> smoke.cpp
+          cl /nologo /EHsc smoke.cpp /Fe:smoke.exe
+          if errorlevel 1 exit /b 1
+          smoke.exe
+          if errorlevel 1 exit /b 1
