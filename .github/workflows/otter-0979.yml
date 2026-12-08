@@ -1,0 +1,47 @@
+name: Otter FBX 0.9.79
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  blender:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require source model
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'assets/Otter_material0974.glb')) { throw 'Source GLB missing' }
+      - name: Download and verify official Blender
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://download.blender.org/release/Blender4.5'
+          $file = 'blender-4.5.0-windows-x64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP $file
+          $manifest = Join-Path $env:RUNNER_TEMP 'blender.sha256'
+          Invoke-WebRequest "$base/blender-4.5.0.sha256" -OutFile $manifest
+          $line = Get-Content $manifest | Where-Object { $_ -match ('\s+\*?' + [regex]::Escape($file) + '$') } | Select-Object -First 1
+          if (-not $line) { throw 'Official checksum missing' }
+          $expected = ($line -split '\s+')[0]
+          if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid checksum' }
+          Invoke-WebRequest "$base/$file" -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum mismatch' }
+          $dir = Join-Path $env:RUNNER_TEMP 'blender0978'
+          Expand-Archive $zip -DestinationPath $dir
+          $exe = Get-ChildItem $dir -Filter blender.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Blender executable missing' }
+          "BLENDER_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Convert and validate otter
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force output | Out-Null
+          & $env:BLENDER_EXE --background --factory-startup --python-exit-code 1 --python scripts/otter0979.py
+          if ($LASTEXITCODE -ne 0) { throw "Blender failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: otter-0979
+          path: output/
+          retention-days: 3
+          if-no-files-found: error
